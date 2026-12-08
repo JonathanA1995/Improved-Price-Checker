@@ -1,0 +1,10 @@
+{
+  "name": "Improved Price Checker",
+  "version": "0.1.0",
+  "contactEmailAddress": "jonathanarch1995@gmail.com",
+  "hasRibbonIcon": false,
+  "hasSettingsIcon": true,
+  "requiredDependencies": { "geprices": 6414886 },
+  "requiredPermissions": ["httpAccess"],
+  "urls": { "prices": "https://prices.runescape.wiki" }
+}

@@ -724,11 +724,16 @@ local function processLayer(name)
     local lineCount = 0
     if showHeader then
         lineCount = 1
-        local descWidth = try(function() return description.width end)
-        if font ~= nil and descWidth ~= nil then
+        local wrapWidth = tier == "Advanced" and ADVANCED_WIDTH
+            or tier == "Expert" and EXPERT_WIDTH
+            or try(function() return layer.width end)
+        if type(wrapWidth) == "number" then
+            wrapWidth = wrapWidth - MARGIN_X * 2
+        end
+        if font ~= nil and type(wrapWidth) == "number" and wrapWidth > 0 then
             local fontObj = try(function() return config.Font.FromID(font) end)
             if fontObj ~= nil then
-                local count = try(function() return fontObj:GetStringLineCount(text, descWidth) end)
+                local count = try(function() return fontObj:GetStringLineCount(text, wrapWidth) end)
                 if type(count) == "number" and count > 0 then
                     lineCount = count
                 end

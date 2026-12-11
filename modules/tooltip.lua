@@ -299,24 +299,41 @@ local function keepTooltipInsideModal(layer)
     local modal = try(function() return ui.Interfaces:GetComponent(modalID) end)
     local modalPosition = modal ~= nil and try(function() return modal.xyGlobal end) or nil
     local layerPosition = try(function() return layer.xyGlobal end)
+    local modalWidth = modal ~= nil and try(function() return modal.width end) or nil
     local modalHeight = modal ~= nil and try(function() return modal.height end) or nil
+    local layerWidth = try(function() return layer.width end)
     local layerHeight = try(function() return layer.height end)
     local x = try(function() return layer.x end)
     local y = try(function() return layer.y end)
-    if modalPosition == nil or layerPosition == nil or type(modalHeight) ~= "number"
+    if modalPosition == nil or layerPosition == nil or type(modalWidth) ~= "number"
+        or type(modalHeight) ~= "number" or type(layerWidth) ~= "number"
         or type(layerHeight) ~= "number" or x == nil or y == nil then
         return
     end
 
+    local modalLeft = try(function() return modalPosition.x end)
+    local layerLeft = try(function() return layerPosition.x end)
     local modalTop = try(function() return modalPosition.y end)
     local layerTop = try(function() return layerPosition.y end)
-    if type(modalTop) ~= "number" or type(layerTop) ~= "number" then
+    if type(modalLeft) ~= "number" or type(layerLeft) ~= "number"
+        or type(modalTop) ~= "number" or type(layerTop) ~= "number" then
         return
     end
 
+    local modalRight = modalLeft + modalWidth
     local modalBottom = modalTop + modalHeight
+    local layerRight = layerLeft + layerWidth
     local layerBottom = layerTop + layerHeight
+    local adjustedLeft = layerLeft
     local adjustedTop = layerTop
+    if layerWidth >= modalWidth then
+        adjustedLeft = modalLeft
+    elseif layerLeft < modalLeft then
+        adjustedLeft = modalLeft
+    elseif layerRight > modalRight then
+        adjustedLeft = modalRight - layerWidth
+    end
+
     if layerHeight >= modalHeight then
         adjustedTop = modalTop
     elseif layerTop < modalTop then
@@ -325,8 +342,10 @@ local function keepTooltipInsideModal(layer)
         adjustedTop = modalBottom - layerHeight
     end
 
-    if adjustedTop ~= layerTop then
-        pcall(function() layer:SetPos(x, y + adjustedTop - layerTop) end)
+    if adjustedLeft ~= layerLeft or adjustedTop ~= layerTop then
+        pcall(function()
+            layer:SetPos(x + adjustedLeft - layerLeft, y + adjustedTop - layerTop)
+        end)
     end
 end
 

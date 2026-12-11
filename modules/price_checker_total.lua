@@ -272,35 +272,12 @@ local function updatePriceCheckerTitle(sellTotal, alchTotal)
     end
 end
 
-local function resolveMarketItemID(itemID)
-    local itemConfig = try(function() return config.Obj.FromID(itemID) end)
-    local configName = itemConfig ~= nil and try(function() return itemConfig.configName end) or nil
-    if type(configName) ~= "string" then
-        return itemID, nil
-    end
-
-    local baseName = configName:match("^[Cc][Ee][Rr][Tt]_(.+)$")
-    if baseName == nil then
-        return itemID
-    end
-
-    local unnotedConfig = try(function() return config.Obj[baseName] end)
-    if unnotedConfig == nil then
-        unnotedConfig = try(function() return config.Obj[baseName:upper()] end)
-    end
-    local unnotedID = unnotedConfig ~= nil and try(function() return unnotedConfig.id end) or nil
-    if type(unnotedID) == "number" and unnotedID >= 0 then
-        return unnotedID
-    end
-    return itemID
-end
-
 local function computeLiveTotals(items)
     local sellTotal = 0
     local hasUnavailablePrice = false
 
     for _, item in ipairs(items) do
-        local lookupID = resolveMarketItemID(item.id)
+        local lookupID = IPC.ResolveMarketItemID(item.id)
         local price = IPC.GetPrice(lookupID)
         if price == nil or price.high == nil or price.low == nil then
             hasUnavailablePrice = true

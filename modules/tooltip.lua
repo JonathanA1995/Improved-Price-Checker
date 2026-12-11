@@ -4,7 +4,7 @@ local ROW_HEIGHT = 25
 local MARGIN_X = 8
 local ROW_Y_OFFSET = 2
 local EXTRA_HEIGHT = 8
-local DESCRIPTION_LINE_HEIGHT = 20
+local DESCRIPTION_LINE_HEIGHT = 18
 local ICON_SIZE = 23
 local ICON_X = 8
 local TEXT_X_WITH_ICON = 33
@@ -63,17 +63,46 @@ local function entryItemConfig(entry)
     return config
 end
 
+local function entryItemQuantity(entry)
+    local componentData = try(function() return entry.componentData end)
+    local objData = try(function() return entry.objData end)
+    local sourceComponent = componentData ~= nil and try(function() return componentData.component end) or nil
+    local candidates = {}
+    if componentData ~= nil then
+        candidates[#candidates + 1] = try(function() return componentData.associatedObjectQuantity end)
+        candidates[#candidates + 1] = try(function() return componentData.quantity end)
+        candidates[#candidates + 1] = try(function() return componentData.objCount end)
+    end
+    if sourceComponent ~= nil then
+        candidates[#candidates + 1] = try(function() return sourceComponent.associatedObjectQuantity end)
+    end
+    if objData ~= nil then
+        candidates[#candidates + 1] = try(function() return objData.associatedObjectQuantity end)
+        candidates[#candidates + 1] = try(function() return objData.quantity end)
+        candidates[#candidates + 1] = try(function() return objData.objCount end)
+    end
+    for _, quantity in ipairs(candidates) do
+        if type(quantity) == "number" and quantity >= 1 then
+            return math.floor(quantity)
+        end
+    end
+    return 1
+end
+
 local function captureItem(entry)
     if not isExamineEntry(entry) then
         return false
     end
 
-    local config = entryItemConfig(entry)
-    local itemID = config ~= nil and try(function() return config.id end) or nil
+    local itemConfig = entryItemConfig(entry)
+    local itemID = itemConfig ~= nil and try(function() return itemConfig.id end) or nil
     if itemID == nil then
         pendingItem = nil
         return false
     end
+
+    local priceLookupID, isNoted = IPC.ResolveMarketItemID(itemID)
+    local marketConfig = try(function() return config.Obj.FromID(priceLookupID) end) or itemConfig
 
     local previousTooltipTexts = {}
     for name, state in pairs(layerState) do
@@ -83,9 +112,12 @@ local function captureItem(entry)
     end
     pendingItem = {
         id = itemID,
-        cost = try(function() return config.cost end),
-        buyLimit = try(function() return config.stockmarketBuyLimit end),
-        isStockmarket = try(function() return config.isStockmarket end) or false,
+        priceLookupID = priceLookupID,
+        isNoted = isNoted,
+        quantity = entryItemQuantity(entry),
+        cost = try(function() return marketConfig.cost end),
+        buyLimit = try(function() return marketConfig.stockmarketBuyLimit end),
+        isStockmarket = try(function() return marketConfig.isStockmarket end) or false,
         expiresAtFrame = drawFrame + 120,
         previousTooltipTexts = previousTooltipTexts,
         transitionedLayers = {},
@@ -130,6 +162,11 @@ local function buildRows(item, margin)
         "~" .. formatNumber(gePrice) .. " coins",
     }
 
+    if item.isNoted and item.quantity > 1 then
+        rows[#rows + 1] = "Sell: " .. formatNumber(margin.sell) .. " ("
+            .. formatNumber(margin.sell * item.quantity) .. ") coins"
+    end
+
     if item.cost and item.cost > 0 then
         local highAlch = math.floor(item.cost * 0.6)
         rows[#rows + 1] = "=" .. formatNumber(highAlch) .. " coins"
@@ -138,14 +175,22 @@ local function buildRows(item, margin)
     return rows
 end
 
+local function buildPriceRow(item, label, value, square)
+    local row = { kind = "price", label = label, value = value, square = square }
+    if item.isNoted and item.quantity > 1 then
+        row.stackTotal = value * item.quantity
+    end
+    return row
+end
+
 local function buildAdvancedRows(item, margin)
     if margin == nil then
         return { { kind = "text", label = "No live GE price available" } }
     end
 
     local rows = {
-        { kind = "price", label = "Buy price", value = margin.buy, square = SQUARE_GREEN },
-        { kind = "price", label = "Sell price", value = margin.sell, square = SQUARE_AMBER },
+        buildPriceRow(item, "Buy price", margin.buy, SQUARE_GREEN),
+        buildPriceRow(item, "Sell price", margin.sell, SQUARE_AMBER),
         { kind = "divider" },
         { kind = "stat", label = "Margin", value = margin.margin },
         { kind = "stat", label = "ROI", value = margin.sell ~= 0 and (margin.margin / margin.sell * 100) or 0, isPercent = true },
@@ -180,8 +225,8 @@ local function buildExpertRows(item, margin, history)
     local dailyVolume = history ~= nil and sumVolumes(history) or nil
 
     local rows = {
-        { kind = "price", label = "Buy price", value = margin.buy, square = SQUARE_GREEN },
-        { kind = "price", label = "Sell price", value = margin.sell, square = SQUARE_AMBER },
+        buildPriceRow(item, "Buy price", margin.buy, SQUARE_GREEN),
+        buildPriceRow(item, "Sell price", margin.sell, SQUARE_AMBER),
     }
 
     if IPC.showGraphs ~= false and history ~= nil then
@@ -463,7 +508,11 @@ end
 
 local function rowValueText(row)
     if row.kind == "price" or (row.kind == "stat" and not row.isPercent) then
-        return colourTag(row.value, formatNumber(row.value))
+        local value = formatNumber(row.value)
+        if row.stackTotal ~= nil then
+            value = value .. " (" .. formatNumber(row.stackTotal) .. ")"
+        end
+        return colourTag(row.value, value)
     end
     if row.kind == "stat" and row.isPercent then
         return colourTag(row.value, string.format("%.2f%%", row.value))
@@ -569,16 +618,19 @@ local function processLayer(name)
         or pendingItem.transitionedLayers[name] == true
     )
     local itemChanged = itemReady
-        and (state.item == nil or state.item.id ~= pendingItem.id)
+        and (state.item == nil or state.item.id ~= pendingItem.id
+            or state.item.quantity ~= pendingItem.quantity
+            or state.item.isNoted ~= pendingItem.isNoted
+            or state.item.priceLookupID ~= pendingItem.priceLookupID)
 
     local priceArrived = false
     if state.pending and state.item ~= nil and state.item.isStockmarket then
-        priceArrived = try(function() return IPC.GetMargin(state.item.id) end) ~= nil
+        priceArrived = try(function() return IPC.GetMargin(state.item.priceLookupID) end) ~= nil
     end
 
     local historyArrived = false
     if state.volumePending and state.item ~= nil and state.item.isStockmarket then
-        historyArrived = try(function() return IPC.GetPriceHistory(state.item.id) end) ~= nil
+        historyArrived = try(function() return IPC.GetPriceHistory(state.item.priceLookupID) end) ~= nil
     end
 
     local rebuilt = text ~= state.text
@@ -614,7 +666,7 @@ local function processLayer(name)
         return
     end
 
-    local margin = try(function() return IPC.GetMargin(currentItem.id) end)
+    local margin = try(function() return IPC.GetMargin(currentItem.priceLookupID) end)
     state.pending = margin == nil
 
     destroyOwnRows(state)
@@ -663,7 +715,7 @@ local function processLayer(name)
     end
 
     if tier == "Expert" then
-        local history = margin ~= nil and try(function() return IPC.GetPriceHistory(currentItem.id) end) or nil
+        local history = margin ~= nil and try(function() return IPC.GetPriceHistory(currentItem.priceLookupID) end) or nil
         state.volumePending = margin ~= nil and history == nil
 
         local rows = buildExpertRows(currentItem, margin, history)

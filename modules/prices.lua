@@ -28,6 +28,29 @@ function IPC.GetPrice(itemId)
     return { low = latest.low, high = latest.high }
 end
 
+function IPC.ResolveMarketItemID(itemID)
+    local itemConfig = try(function() return config.Obj.FromID(itemID) end)
+    local configName = itemConfig ~= nil and try(function() return itemConfig.configName end) or nil
+    if type(configName) ~= "string" then
+        return itemID, false
+    end
+
+    local baseName = configName:match("^[Cc][Ee][Rr][Tt]_(.+)$")
+    if baseName == nil then
+        return itemID, false
+    end
+
+    local unnotedConfig = try(function() return config.Obj[baseName] end)
+    if unnotedConfig == nil then
+        unnotedConfig = try(function() return config.Obj[baseName:upper()] end)
+    end
+    local unnotedID = unnotedConfig ~= nil and try(function() return unnotedConfig.id end) or nil
+    if type(unnotedID) == "number" and unnotedID >= 0 then
+        return unnotedID, unnotedID ~= itemID
+    end
+    return itemID, false
+end
+
 -- The Wiki's high side is the instant-buy price and low is instant-sell.
 -- Margin is high after GE tax minus low.
 -- https://runescape.wiki/w/Grand_Exchange#Trade_tariff

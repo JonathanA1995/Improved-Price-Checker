@@ -48,45 +48,25 @@ local function try(fn)
 end
 
 local function isExamineEntry(entry)
-    local verb = try(function() return entry.verbText end)
-    if type(verb) == "string" and verb:upper() == "EXAMINE" then
-        return true
-    end
-    return try(function() return entry.actionVerbType end) == MiniMenuActionVerbType.EXAMINE
+    return entry.verbText:upper() == "EXAMINE"
+        or entry.actionVerbType == MiniMenuActionVerbType.EXAMINE
 end
 
 local function entryItemConfig(entry)
-    local config = try(function() return entry.objData.config end)
-    if config == nil then
-        config = try(function() return entry.componentData.objConfig end)
+    if entry.objData ~= nil then
+        return entry.objData.config
     end
-    return config
+    local componentData = entry.componentData
+    return componentData ~= nil and componentData.objConfig or nil
 end
 
 local function entryItemQuantity(entry)
-    local componentData = try(function() return entry.componentData end)
-    local objData = try(function() return entry.objData end)
-    local sourceComponent = componentData ~= nil and try(function() return componentData.component end) or nil
-    local candidates = {}
-    if componentData ~= nil then
-        candidates[#candidates + 1] = try(function() return componentData.associatedObjectQuantity end)
-        candidates[#candidates + 1] = try(function() return componentData.quantity end)
-        candidates[#candidates + 1] = try(function() return componentData.objCount end)
+    local componentData = entry.componentData
+    if componentData == nil then
+        return 1
     end
-    if sourceComponent ~= nil then
-        candidates[#candidates + 1] = try(function() return sourceComponent.associatedObjectQuantity end)
-    end
-    if objData ~= nil then
-        candidates[#candidates + 1] = try(function() return objData.associatedObjectQuantity end)
-        candidates[#candidates + 1] = try(function() return objData.quantity end)
-        candidates[#candidates + 1] = try(function() return objData.objCount end)
-    end
-    for _, quantity in ipairs(candidates) do
-        if type(quantity) == "number" and quantity >= 1 then
-            return math.floor(quantity)
-        end
-    end
-    return 1
+    local quantity = try(function() return componentData.component.associatedObjectQuantity end)
+    return quantity ~= nil and math.max(1, quantity) or 1
 end
 
 local function captureItem(entry)
@@ -95,7 +75,7 @@ local function captureItem(entry)
     end
 
     local itemConfig = entryItemConfig(entry)
-    local itemID = itemConfig ~= nil and try(function() return itemConfig.id end) or nil
+    local itemID = itemConfig ~= nil and itemConfig.id or nil
     if itemID == nil then
         pendingItem = nil
         return false
@@ -106,7 +86,7 @@ local function captureItem(entry)
 
     local previousTooltipTexts = {}
     for name, state in pairs(layerState) do
-        if type(state.text) == "string" and state.text ~= "" then
+        if state.text ~= nil and state.text ~= "" then
             previousTooltipTexts[name] = state.text
         end
     end
@@ -115,9 +95,9 @@ local function captureItem(entry)
         priceLookupID = priceLookupID,
         isNoted = isNoted,
         quantity = entryItemQuantity(entry),
-        cost = try(function() return marketConfig.cost end),
-        buyLimit = try(function() return marketConfig.stockmarketBuyLimit end),
-        isStockmarket = try(function() return marketConfig.isStockmarket end) or false,
+        cost = marketConfig.cost,
+        buyLimit = marketConfig.stockmarketBuyLimit,
+        isStockmarket = marketConfig.isStockmarket,
         expiresAtFrame = drawFrame + 120,
         previousTooltipTexts = previousTooltipTexts,
         transitionedLayers = {},
@@ -149,7 +129,7 @@ local function colourTag(value, text)
 end
 
 local function buildRows(item, margin)
-    if item == nil or not item.isStockmarket then
+    if not item.isStockmarket then
         return {}
     end
 
@@ -167,7 +147,7 @@ local function buildRows(item, margin)
             .. formatNumber(margin.sell * item.quantity) .. ") coins"
     end
 
-    if item.cost and item.cost > 0 then
+    if item.cost > 0 then
         local highAlch = math.floor(item.cost * 0.6)
         rows[#rows + 1] = "=" .. formatNumber(highAlch) .. " coins"
     end
@@ -196,13 +176,13 @@ local function buildAdvancedRows(item, margin)
         { kind = "stat", label = "ROI", value = margin.sell ~= 0 and (margin.margin / margin.sell * 100) or 0, isPercent = true },
     }
 
-    if item.cost and item.cost > 0 then
+    if item.cost > 0 then
         local highAlch = math.floor(item.cost * 0.6)
         rows[#rows + 1] = { kind = "divider" }
         rows[#rows + 1] = { kind = "alch", label = "High alch", value = highAlch, diff = highAlch - margin.sell }
     end
 
-    if item.buyLimit and item.buyLimit > 0 then
+    if item.buyLimit > 0 then
         rows[#rows + 1] = { kind = "stat", label = "Buy limit", value = item.buyLimit }
     end
 
@@ -229,14 +209,14 @@ local function buildExpertRows(item, margin, history)
         buildPriceRow(item, "Sell price", margin.sell, SQUARE_AMBER),
     }
 
-    if IPC.showGraphs ~= false and history ~= nil then
+    if IPC.showGraphs and history ~= nil then
         rows[#rows + 1] = { kind = "volumegraph", points = history }
     end
 
     rows[#rows + 1] = { kind = "divider" }
     rows[#rows + 1] = { kind = "stat", label = "Margin", value = margin.margin }
 
-    if item.buyLimit and item.buyLimit > 0 then
+    if item.buyLimit > 0 then
         rows[#rows + 1] = { kind = "stat", label = "Potential profit", value = margin.margin * item.buyLimit }
     end
 
@@ -246,7 +226,7 @@ local function buildExpertRows(item, margin, history)
 
     rows[#rows + 1] = { kind = "stat", label = "ROI", value = margin.sell ~= 0 and (margin.margin / margin.sell * 100) or 0, isPercent = true }
 
-    if item.cost and item.cost > 0 then
+    if item.cost > 0 then
         local lowAlch = math.floor(item.cost * 0.4)
         local highAlch = math.floor(item.cost * 0.6)
         rows[#rows + 1] = { kind = "divider" }
@@ -256,7 +236,7 @@ local function buildExpertRows(item, margin, history)
 
     rows[#rows + 1] = { kind = "divider" }
 
-    if item.buyLimit and item.buyLimit > 0 then
+    if item.buyLimit > 0 then
         rows[#rows + 1] = { kind = "stat", label = "Buy limit", value = item.buyLimit }
     end
 
@@ -281,18 +261,13 @@ local function advancedRowsHeight(rows)
 end
 
 local function resizeKeepingBottom(layer, width, newHeight)
-    local x = try(function() return layer.x end)
-    local y = try(function() return layer.y end)
-    local oldHeight = try(function() return layer.height end)
-    if x ~= nil and y ~= nil and oldHeight ~= nil then
-        pcall(function() layer:SetPos(x, y + (oldHeight - newHeight)) end)
-    end
+    pcall(function() layer:SetPos(layer.x, layer.y + layer.height - newHeight) end)
     pcall(function() layer:SetSize(width, newHeight) end)
 end
 
 local function keepTooltipInsideModal(layer)
     local modalID = try(function() return id.Component.TOPLEVEL_V2__MOVEABLE_MODAL_WINDOWS end)
-    if type(modalID) ~= "number" or modalID < 0 then
+    if modalID == nil or modalID < 0 then
         return
     end
 
@@ -305,9 +280,9 @@ local function keepTooltipInsideModal(layer)
     local layerHeight = try(function() return layer.height end)
     local x = try(function() return layer.x end)
     local y = try(function() return layer.y end)
-    if modalPosition == nil or layerPosition == nil or type(modalWidth) ~= "number"
-        or type(modalHeight) ~= "number" or type(layerWidth) ~= "number"
-        or type(layerHeight) ~= "number" or x == nil or y == nil then
+    if modalPosition == nil or layerPosition == nil or modalWidth == nil
+        or modalHeight == nil or layerWidth == nil or layerHeight == nil
+        or x == nil or y == nil then
         return
     end
 
@@ -315,8 +290,7 @@ local function keepTooltipInsideModal(layer)
     local layerLeft = try(function() return layerPosition.x end)
     local modalTop = try(function() return modalPosition.y end)
     local layerTop = try(function() return layerPosition.y end)
-    if type(modalLeft) ~= "number" or type(layerLeft) ~= "number"
-        or type(modalTop) ~= "number" or type(layerTop) ~= "number" then
+    if modalLeft == nil or layerLeft == nil or modalTop == nil or layerTop == nil then
         return
     end
 
@@ -391,7 +365,7 @@ local function findNativeIcon(layer, matches)
         layer:IterateDynamicComponents(function(child)
             local dynamicID = try(function() return child.dynamicID end)
             local content = try(function() return child.content end)
-            if dynamicID ~= nil and type(content) == "string" and matches(content) then
+            if dynamicID ~= nil and content ~= nil and matches(content) then
                 found = try(function() return layer:GetChild(0, dynamicID - 1) end)
             end
             return false
@@ -646,7 +620,7 @@ local function processLayer(name)
     local text = ""
     if description ~= nil then
         local content = try(function() return description.content end)
-        text = type(content) == "string" and content or ""
+        text = content or ""
     end
 
     if text == "" then
@@ -667,7 +641,7 @@ local function processLayer(name)
 
     local liveHeight = try(function() return layer.height end)
     local tier = IPC.examineType or "Basic"
-    local showHeader = IPC.showHeader ~= false
+    local showHeader = IPC.showHeader
     local settingsKey = tier .. "|" .. tostring(showHeader)
     local pendingBaseline = pendingItem ~= nil and pendingItem.previousTooltipTexts ~= nil
         and pendingItem.previousTooltipTexts[name] or nil
@@ -746,14 +720,14 @@ local function processLayer(name)
         local wrapWidth = tier == "Advanced" and ADVANCED_WIDTH
             or tier == "Expert" and EXPERT_WIDTH
             or try(function() return layer.width end)
-        if type(wrapWidth) == "number" then
+        if wrapWidth ~= nil then
             wrapWidth = wrapWidth - MARGIN_X * 2
         end
-        if font ~= nil and type(wrapWidth) == "number" and wrapWidth > 0 then
+        if font ~= nil and wrapWidth ~= nil and wrapWidth > 0 then
             local fontObj = try(function() return config.Font.FromID(font) end)
             if fontObj ~= nil then
                 local count = try(function() return fontObj:GetStringLineCount(text, wrapWidth) end)
-                if type(count) == "number" and count > 0 then
+                if count ~= nil and count > 0 then
                     lineCount = count
                 end
             end

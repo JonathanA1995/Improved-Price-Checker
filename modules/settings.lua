@@ -32,7 +32,7 @@ function IPC.SetShowBankTotal(value)
 end
 
 function IPC.SetShowPriceChecker(value)
-    IPC.showPriceChecker = value == true
+    IPC.showPriceChecker = value
     PersistentDB:SetBool("showPriceChecker", IPC.showPriceChecker)
     if IPC_PriceCheckerTotalSettingsChanged ~= nil then
         pcall(IPC_PriceCheckerTotalSettingsChanged)

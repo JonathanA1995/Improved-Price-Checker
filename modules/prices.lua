@@ -10,7 +10,7 @@ end
 
 -- https://runescape.wiki/w/Grand_Exchange#Trade_tariff
 local function geTaxFor(sellPrice)
-    if sellPrice == nil or sellPrice < IPC.GE_TAX_EXEMPT_BELOW then
+    if sellPrice < IPC.GE_TAX_EXEMPT_BELOW then
         return 0
     end
     return math.floor(sellPrice * IPC.GE_TAX_RATE)
@@ -30,22 +30,19 @@ end
 
 function IPC.ResolveMarketItemID(itemID)
     local itemConfig = try(function() return config.Obj.FromID(itemID) end)
-    local configName = itemConfig ~= nil and try(function() return itemConfig.configName end) or nil
-    if type(configName) ~= "string" then
+    if itemConfig == nil then
         return itemID, false
     end
 
+    local configName = itemConfig.configName
     local baseName = configName:match("^[Cc][Ee][Rr][Tt]_(.+)$")
     if baseName == nil then
         return itemID, false
     end
 
-    local unnotedConfig = try(function() return config.Obj[baseName] end)
-    if unnotedConfig == nil then
-        unnotedConfig = try(function() return config.Obj[baseName:upper()] end)
-    end
-    local unnotedID = unnotedConfig ~= nil and try(function() return unnotedConfig.id end) or nil
-    if type(unnotedID) == "number" and unnotedID >= 0 then
+    local unnotedConfig = config.Obj[baseName] or config.Obj[baseName:upper()]
+    if unnotedConfig ~= nil and unnotedConfig.id >= 0 then
+        local unnotedID = unnotedConfig.id
         return unnotedID, unnotedID ~= itemID
     end
     return itemID, false
@@ -56,7 +53,7 @@ end
 -- https://runescape.wiki/w/Grand_Exchange#Trade_tariff
 function IPC.GetMargin(itemId)
     local latest = IPC.GetPrice(itemId)
-    if latest == nil or latest.low == nil or latest.high == nil then
+    if latest == nil then
         return nil
     end
     local tax = geTaxFor(latest.high)

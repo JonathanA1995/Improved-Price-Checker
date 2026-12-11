@@ -62,7 +62,7 @@ end
 
 local function getNativeItemLabel(component)
     local content = try(function() return component.content end)
-    if type(content) ~= "string" then
+    if content == nil then
         return nil
     end
     local saved = state.itemLabels[component]
@@ -99,7 +99,7 @@ local function getPriceCheckerMode()
     end
 
     local value = try(function() return modeVar.value end)
-    if type(value) ~= "number" then
+    if value == nil then
         return nil
     end
     if value == 0 then
@@ -113,13 +113,13 @@ end
 local function readPriceCheckerComponents()
     local items = {}
     local namedTotalID = try(function() return id.Component.TRADE_PRICECHECKER__TOTAL end)
-    local totalComponent = type(namedTotalID) == "number" and namedTotalID >= 0
+    local totalComponent = namedTotalID ~= nil and namedTotalID >= 0
         and try(function() return ui.Interfaces:GetComponent(namedTotalID) end)
         or nil
 
     local itemsComponentID = try(function() return id.Component.TRADE_PRICECHECKER__ITEMS end)
     local itemsComponent = nil
-    if type(itemsComponentID) == "number" and itemsComponentID >= 0 then
+    if itemsComponentID ~= nil and itemsComponentID >= 0 then
         itemsComponent = try(function() return ui.Interfaces:GetComponent(itemsComponentID) end)
     end
 
@@ -128,9 +128,9 @@ local function readPriceCheckerComponents()
         pcall(function()
             itemsComponent:IterateDynamicComponents(function(child, visible)
                 local itemID = try(function() return child.associatedObjectID end)
-                if type(itemID) == "number" and itemID >= 0 then
-                    local quantity = try(function() return child.associatedObjectQuantity end)
-                    if type(quantity) ~= "number" or quantity < 1 then quantity = 1 end
+                if itemID ~= nil and itemID >= 0 then
+                    local quantity = try(function() return child.associatedObjectQuantity end) or 1
+                    if quantity < 1 then quantity = 1 end
                     items[#items + 1] = {
                         id = itemID,
                         quantity = quantity,
@@ -140,7 +140,7 @@ local function readPriceCheckerComponents()
                     pendingItem = items[#items]
                 else
                     local amountText = try(function() return child.content end)
-                    if pendingItem ~= nil and type(amountText) == "string" then
+                    if pendingItem ~= nil and amountText ~= nil then
                         local nativeLabel = getNativeItemLabel(child)
                         if pendingItem.labelComponent == nil then
                             pendingItem.labelComponent = child
@@ -162,7 +162,7 @@ end
 
 local function rememberNativeContent(component)
     local content = try(function() return component.content end)
-    if type(content) ~= "string" then
+    if content == nil then
         return nil
     end
 
@@ -186,7 +186,7 @@ local function restoreNative(component)
         if state.originalContent ~= nil then
             pcall(function() component.content = state.originalContent end)
         end
-    elseif type(current) == "string" then
+    elseif current ~= nil then
         state.originalContent = current
     end
 
@@ -195,7 +195,7 @@ end
 
 local function findPriceCheckerTitle()
     local borderID = try(function() return id.Component.TRADE_PRICECHECKER__MAINMODAL_WINDOW_BORDER end)
-    local border = type(borderID) == "number" and try(function()
+    local border = borderID ~= nil and borderID >= 0 and try(function()
         return ui.Interfaces:GetComponent(borderID)
     end) or nil
     if border == nil then
@@ -208,7 +208,7 @@ local function findPriceCheckerTitle()
             return
         end
         local content = try(function() return component.content end)
-        if type(content) == "string" and content:lower():find("price checker", 1, true) then
+        if content ~= nil and content:lower():find("price checker", 1, true) then
             found = component
             return
         end
@@ -245,7 +245,7 @@ local function updatePriceCheckerTitle(sellTotal, alchTotal)
     end
 
     local current = try(function() return component.content end)
-    if type(current) ~= "string" then
+    if current == nil then
         return
     end
     if state.lastWrittenTitle == nil or current ~= state.lastWrittenTitle then
@@ -279,7 +279,7 @@ local function computeLiveTotals(items)
     for _, item in ipairs(items) do
         local lookupID = IPC.ResolveMarketItemID(item.id)
         local price = IPC.GetPrice(lookupID)
-        if price == nil or price.high == nil or price.low == nil then
+        if price == nil then
             hasUnavailablePrice = true
             item.liveSellPrice = nil
             item.liveSellSubtotal = nil
@@ -325,10 +325,10 @@ end
 local function computeAlchTotal(items)
     local total = 0
     for _, item in ipairs(items) do
-        local alchItemID = resolveMarketItemID(item.id)
+        local alchItemID = IPC.ResolveMarketItemID(item.id)
         local itemConfig = try(function() return config.Obj.FromID(alchItemID) end)
-        local itemValue = itemConfig ~= nil and try(function() return itemConfig.cost end) or nil
-        if type(itemValue) == "number" and itemValue > 0 then
+        if itemConfig ~= nil and itemConfig.cost > 0 then
+            local itemValue = itemConfig.cost
             total = total + math.floor(itemValue * 0.6) * item.quantity
         end
     end

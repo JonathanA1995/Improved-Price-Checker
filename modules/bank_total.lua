@@ -70,29 +70,27 @@ Event.Logic.Subscribe("ipc_bank_total_tick", function()
 end)
 
 local function computeTotals()
-    local inv = try(function() return Inventory.Find(config.Inv.BANK) end)
-    local isValid = inv ~= nil and (try(function() return inv.isValid end) or false)
-    if not isValid then
+    local inv = Inventory.Find(config.Inv.BANK)
+    if inv == nil or not inv.isValid then
         return nil
     end
 
-    local slots = try(function() return inv:GetSlots() end) or {}
+    local slots = inv:GetSlots() or {}
     local totalGE, totalAlch = 0, 0
     for _, slot in ipairs(slots) do
-        local count = slot ~= nil and try(function() return slot.count end) or nil
-        local obj = slot ~= nil and try(function() return slot.obj end) or nil
-        if count ~= nil and count > 0 and obj ~= nil then
-            local itemId = try(function() return obj.id end)
-            local cost = try(function() return obj.cost end)
-            if itemId ~= nil then
+        if slot.count > 0 then
+            local obj = slot.obj
+            if obj ~= nil then
+                local itemId = obj.id
+                local cost = obj.cost
                 local margin = IPC.GetMargin(itemId)
                 if margin ~= nil then
                     local gePrice = math.floor((margin.buy + margin.sell) / 2 + 0.5)
-                    totalGE = totalGE + gePrice * count
+                    totalGE = totalGE + gePrice * slot.count
                 end
-            end
-            if cost ~= nil and cost > 0 then
-                totalAlch = totalAlch + math.floor(cost * 0.6) * count
+                if cost > 0 then
+                    totalAlch = totalAlch + math.floor(cost * 0.6) * slot.count
+                end
             end
         end
     end
@@ -113,7 +111,7 @@ local function updateTitle()
     end
 
     local content = try(function() return titleComponent.content end)
-    if type(content) ~= "string" or content == "" then
+    if content == nil or content == "" then
         return
     end
 

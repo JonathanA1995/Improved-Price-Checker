@@ -290,6 +290,46 @@ local function resizeKeepingBottom(layer, width, newHeight)
     pcall(function() layer:SetSize(width, newHeight) end)
 end
 
+local function keepTooltipInsideModal(layer)
+    local modalID = try(function() return id.Component.TOPLEVEL_V2__MOVEABLE_MODAL_WINDOWS end)
+    if type(modalID) ~= "number" or modalID < 0 then
+        return
+    end
+
+    local modal = try(function() return ui.Interfaces:GetComponent(modalID) end)
+    local modalPosition = modal ~= nil and try(function() return modal.xyGlobal end) or nil
+    local layerPosition = try(function() return layer.xyGlobal end)
+    local modalHeight = modal ~= nil and try(function() return modal.height end) or nil
+    local layerHeight = try(function() return layer.height end)
+    local x = try(function() return layer.x end)
+    local y = try(function() return layer.y end)
+    if modalPosition == nil or layerPosition == nil or type(modalHeight) ~= "number"
+        or type(layerHeight) ~= "number" or x == nil or y == nil then
+        return
+    end
+
+    local modalTop = try(function() return modalPosition.y end)
+    local layerTop = try(function() return layerPosition.y end)
+    if type(modalTop) ~= "number" or type(layerTop) ~= "number" then
+        return
+    end
+
+    local modalBottom = modalTop + modalHeight
+    local layerBottom = layerTop + layerHeight
+    local adjustedTop = layerTop
+    if layerHeight >= modalHeight then
+        adjustedTop = modalTop
+    elseif layerTop < modalTop then
+        adjustedTop = modalTop
+    elseif layerBottom > modalBottom then
+        adjustedTop = modalBottom - layerHeight
+    end
+
+    if adjustedTop ~= layerTop then
+        pcall(function() layer:SetPos(x, y + adjustedTop - layerTop) end)
+    end
+end
+
 -- Components returned by IterateDynamicComponents can't be compared by
 -- identity, so this ceiling (everything native had before we added
 -- anything) is how we tell native's rows apart from ours.
@@ -776,6 +816,7 @@ local function syncRowAlpha()
             local layer = try(function() return ui.Interfaces:GetComponent(id.Component[name]) end)
             if layer ~= nil and state.nativeCeiling ~= nil then
                 hideOptionalRows(layer, state.nativeCeiling, state.iconDynamicIDs)
+                keepTooltipInsideModal(layer)
             end
 
             local description = layer ~= nil and getDescription(layer) or nil

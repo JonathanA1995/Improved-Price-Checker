@@ -9,6 +9,7 @@ IPC.examineType = PersistentDB:GetString("examineType") or "Basic"
 IPC.showHeader = PersistentDB:GetBool("showHeader") ~= false
 IPC.showGraphs = PersistentDB:GetBool("showGraphs") == true
 IPC.showBankTotal = PersistentDB:GetBool("showBankTotal") ~= false
+IPC.showPriceChecker = PersistentDB:GetBool("showPriceChecker") ~= false
 
 function IPC.SetExamineType(value)
     IPC.examineType = value
@@ -30,9 +31,18 @@ function IPC.SetShowBankTotal(value)
     PersistentDB:SetBool("showBankTotal", value)
 end
 
+function IPC.SetShowPriceChecker(value)
+    IPC.showPriceChecker = value == true
+    PersistentDB:SetBool("showPriceChecker", IPC.showPriceChecker)
+    if IPC_PriceCheckerTotalSettingsChanged ~= nil then
+        pcall(IPC_PriceCheckerTotalSettingsChanged)
+    end
+end
+
 function IPC.SaveSettings()
     PersistentDB:SetString("examineType", IPC.examineType)
     PersistentDB:SetBool("showHeader", IPC.showHeader)
     PersistentDB:SetBool("showGraphs", IPC.showGraphs)
     PersistentDB:SetBool("showBankTotal", IPC.showBankTotal)
+    PersistentDB:SetBool("showPriceChecker", IPC.showPriceChecker)
 end

@@ -1,11 +1,30 @@
 IPC = IPC or {}
 
-local LABEL_X = 8
-local LABEL_WIDTH = 150
-local DROPDOWN_X = LABEL_X + LABEL_WIDTH + 16
-local DROPDOWN_WIDTH = 150
-local ROW_Y = 8
-local ROW_HEIGHT = 32
+local ROW_HEIGHT = 65
+local ROW_GAP = 7
+local ROW_X = 5
+local ROW_WIDTH_INSET = 10
+local TITLE_X = 5
+local TITLE_Y = 5
+local DESCRIPTION_X = 5
+local DESCRIPTION_Y = 25
+local CONTROL_WIDTH = 150
+local CONTROL_RIGHT_INSET = 12
+
+local ROW_COLOURS = {
+    Vector4.new(46 / 255, 40 / 255, 37 / 255, 1.0),
+    Vector4.new(53 / 255, 46 / 255, 42 / 255, 1.0),
+}
+local TITLE_COLOUR = Vector4.new(180 / 255, 160 / 255, 146 / 255, 1.0)
+local DESCRIPTION_COLOUR = Vector4.new(219 / 255, 207 / 255, 199 / 255, 1.0)
+
+local function try(fn)
+    local ok, value = pcall(fn)
+    if ok then
+        return value
+    end
+    return nil
+end
 
 local function currentTypeID()
     for index, name in ipairs(IPC.EXAMINE_TYPES) do
@@ -16,12 +35,14 @@ local function currentTypeID()
     return 1
 end
 
--- The settings layer gets rebuilt from scratch each time it's opened
--- (plugin reload, or reopening the panel), but nothing ever destroyed
--- our previous controls - so they piled up, and whichever stale
--- dropdown/checkbox happened to render on top could visually disagree
--- with the setting actually in effect.
 local created = {}
+
+local function track(component)
+    if component ~= nil then
+        created[#created + 1] = component
+    end
+    return component
+end
 
 local function destroyCreated()
     for _, component in ipairs(created) do
@@ -30,103 +51,108 @@ local function destroyCreated()
     created = {}
 end
 
+local function addText(parent, content, x, y, width, height, font, colour)
+    local label = track(ui.Text.new(parent))
+    label:SetPos(x, y)
+    label:SetSize(width, height)
+    label.font = font
+    label.colour = colour
+    label.isShadowed = true
+    label.content = content
+    return label
+end
+
+local function addRowBackground(parent, index, y, width)
+    local background = track(ui.Rectangle.new(parent))
+    background:SetPos(ROW_X, y)
+    background:SetSize(width, ROW_HEIGHT)
+    background.colour = ROW_COLOURS[(index - 1) % #ROW_COLOURS + 1]
+    background.fill = true
+end
+
+local function addSettingLabels(parent, index, y, width, title, description)
+    addRowBackground(parent, index, y, width)
+
+    local textWidth = width - CONTROL_WIDTH - CONTROL_RIGHT_INSET - 16
+    addText(
+        parent, title, ROW_X + TITLE_X, y + TITLE_Y, textWidth, 20,
+        config.Font.MUSEO_SANS_13PT_REGULAR.id, TITLE_COLOUR
+    )
+    addText(
+        parent, description, ROW_X + DESCRIPTION_X, y + DESCRIPTION_Y, textWidth, 36,
+        config.Font.MUSEO_SANS_11PT_REGULAR.id, DESCRIPTION_COLOUR
+    )
+end
+
+local function addCheckbox(parent, index, y, width, label, description, value, hookID, onChange)
+    addSettingLabels(parent, index, y, width, label, description)
+
+    local check = track(ui.Check.new(parent))
+    check:SetPos(ROW_X - 5, y)
+    check:SetSize(width, ROW_HEIGHT)
+    check.stylesheetID = id.StyleSheet.CHECKBOX_DEFAULT_RIGHT_ALIGNED
+    check.alignment = ui.CheckAlignMode.RIGHT
+    check.buttonSize = 20
+    check.value = value
+    check:Subscribe(ui.Hook.ONBUTTONPRESSED, hookID, function(_, ticked)
+        onChange(ticked == true or ticked == 1)
+    end)
+end
+
 local function onSettingsLayerReady(event)
     destroyCreated()
 
     local parent = event.component
+    local parentWidth = try(function() return parent.width end) or 420
+    local rowWidth = parentWidth - ROW_WIDTH_INSET
+    local rowStep = ROW_HEIGHT + ROW_GAP
 
-    local labelOk, labelErr = pcall(function()
-        local label = ui.Text.new(parent)
-        label:SetPos(LABEL_X, ROW_Y + (ROW_HEIGHT - 22) / 2)
-        label:SetSize(LABEL_WIDTH, 22)
-        -- ui.Check has no settable font (throws), so this is the
-        -- closest match we can tune to the checkbox labels below it.
-        label.font = id.Font.MUSEO_SANS_11PT_REGULAR
-        label.content = "Item Examine Type:"
-        created[#created + 1] = label
-    end)
-    if not labelOk then
-        print(string.format("[IPC settings] label failed: %s", tostring(labelErr)))
+    local typeY = 6
+    addSettingLabels(
+        parent, 1, typeY, rowWidth,
+        "Item Examine Type",
+        "Choose how much price and trading detail appears in the tooltip."
+    )
+    local dropdown = track(ui.List.new(parent))
+    dropdown.stylesheetID = id.StyleSheet.DEFAULT
+    dropdown:SetPos(ROW_X + rowWidth - CONTROL_WIDTH - CONTROL_RIGHT_INSET, typeY + 16)
+    dropdown:SetSize(CONTROL_WIDTH, 32)
+    dropdown.dropdownMaxVisibleEntries = #IPC.EXAMINE_TYPES
+    dropdown.entryHeight = 24
+
+    local entries = {}
+    for index, name in ipairs(IPC.EXAMINE_TYPES) do
+        entries[name] = index
     end
-
-    local dropdownOk, dropdownErr = pcall(function()
-        local dropdown = ui.List.new(parent)
-        created[#created + 1] = dropdown
-        dropdown.stylesheetID = id.StyleSheet.DEFAULT
-        dropdown:SetPos(DROPDOWN_X, ROW_Y)
-        dropdown:SetSize(DROPDOWN_WIDTH, ROW_HEIGHT)
-        dropdown.dropdownMaxVisibleEntries = #IPC.EXAMINE_TYPES
-        dropdown.entryHeight = 24
-
-        -- IDs must be integers, not the type names themselves - a
-        -- string-keyed/valued entries table renders with no options.
-        local entries = {}
-        for index, name in ipairs(IPC.EXAMINE_TYPES) do
-            entries[name] = index
+    dropdown:SetEntries(entries, currentTypeID())
+    dropdown:Subscribe(ui.Hook.ONSELECTIONCHANGED, "ipc_settings_examine_type", function(_, entryID, selectionType)
+        if selectionType ~= ui.SelectionChangeEvent.SELECTED then
+            return
         end
-        dropdown:SetEntries(entries, currentTypeID())
-
-        dropdown:Subscribe(ui.Hook.ONSELECTIONCHANGED, "ipc_settings_examine_type", function(_, entryID, selectionType)
-            if selectionType ~= ui.SelectionChangeEvent.SELECTED then
-                return
-            end
-            local name = IPC.EXAMINE_TYPES[entryID]
-            if name ~= nil then
-                IPC.SetExamineType(name)
-            end
-        end)
+        local name = IPC.EXAMINE_TYPES[entryID]
+        if name ~= nil then
+            IPC.SetExamineType(name)
+        end
     end)
-    if not dropdownOk then
-        print(string.format("[IPC settings] dropdown failed: %s", tostring(dropdownErr)))
-    end
 
-    local checkOk, checkErr = pcall(function()
-        local check = ui.Check.new(parent)
-        created[#created + 1] = check
-        check.stylesheetID = id.StyleSheet.DEFAULT
-        check:SetPos(LABEL_X, ROW_Y + ROW_HEIGHT + 12)
-        check:SetSize(195, 32)
-        check.label = "Show item examine text"
-        check.value = IPC.showHeader
-        check:Subscribe(ui.Hook.ONBUTTONPRESSED, "ipc_settings_show_header", function(_, value)
-            IPC.SetShowHeader(value == true or value == 1)
-        end)
-    end)
-    if not checkOk then
-        print(string.format("[IPC settings] header checkbox failed: %s", tostring(checkErr)))
-    end
-
-    local graphsCheckOk, graphsCheckErr = pcall(function()
-        local check = ui.Check.new(parent)
-        created[#created + 1] = check
-        check.stylesheetID = id.StyleSheet.DEFAULT
-        check:SetPos(LABEL_X, ROW_Y + ROW_HEIGHT + 12 + 32)
-        check:SetSize(195, 32)
-        check.label = "Show graphs"
-        check.value = IPC.showGraphs
-        check:Subscribe(ui.Hook.ONBUTTONPRESSED, "ipc_settings_show_graphs", function(_, value)
-            IPC.SetShowGraphs(value == true or value == 1)
-        end)
-    end)
-    if not graphsCheckOk then
-        print(string.format("[IPC settings] graphs checkbox failed: %s", tostring(graphsCheckErr)))
-    end
-
-    local bankTotalCheckOk, bankTotalCheckErr = pcall(function()
-        local check = ui.Check.new(parent)
-        created[#created + 1] = check
-        check.stylesheetID = id.StyleSheet.DEFAULT
-        check:SetPos(LABEL_X, ROW_Y + ROW_HEIGHT + 12 + 32 + 32)
-        check:SetSize(195, 32)
-        check.label = "Show bank total"
-        check.value = IPC.showBankTotal
-        check:Subscribe(ui.Hook.ONBUTTONPRESSED, "ipc_settings_show_bank_total", function(_, value)
-            IPC.SetShowBankTotal(value == true or value == 1)
-        end)
-    end)
-    if not bankTotalCheckOk then
-        print(string.format("[IPC settings] bank total checkbox failed: %s", tostring(bankTotalCheckErr)))
-    end
+    addCheckbox(
+        parent, 2, typeY + rowStep, rowWidth,
+        "Show item examine text",
+        "Keep the game's item description above the price details.",
+        IPC.showHeader, "ipc_settings_show_header", IPC.SetShowHeader
+    )
+    addCheckbox(
+        parent, 3, typeY + rowStep * 2, rowWidth,
+        "Show graphs",
+        "Show buy and sell volume bars in Expert tooltips.",
+        IPC.showGraphs, "ipc_settings_show_graphs", IPC.SetShowGraphs
+    )
+    addCheckbox(
+        parent, 4, typeY + rowStep * 3, rowWidth,
+        "Show bank total",
+        "Show GE and alchemy totals in the bank title.",
+        IPC.showBankTotal, "ipc_settings_show_bank_total", IPC.SetShowBankTotal
+    )
 end
 
 Event.SettingsLayerReady.Subscribe("ipc_settings_ui", onSettingsLayerReady)

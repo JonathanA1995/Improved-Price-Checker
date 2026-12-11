@@ -1,57 +1,35 @@
 IPC = IPC or {}
 
-local Json = require("modules/json")
-
-local function try(fn)
-    local ok, value = pcall(fn)
-    if ok then
-        return value
-    end
-    return nil
-end
-
 local LOOKBACK = "24h"
 
 -- itemId -> { status = "loading" | "ready" | "error", points = {...} }
 local cache = {}
 
-local function onResponse(itemId, response)
-    if not response.successful then
+local function onSuccess(itemId, result)
+    local points = type(result) == "table" and result.data or nil
+    if type(points) ~= "table" then
         cache[itemId] = { status = "error" }
         return
     end
-
-    local ok, decoded = pcall(Json.decode, response.data)
-    if not ok or type(decoded) ~= "table" or type(decoded.data) ~= "table" then
-        cache[itemId] = { status = "error" }
-        return
-    end
-
-    cache[itemId] = { status = "ready", points = decoded.data }
+    cache[itemId] = { status = "ready", points = points }
 end
 
-local function requestTimeseries(itemId)
-    local hasPermission = try(function() return Plugin.HasPermission(PluginPermissions.httpAccess) end)
-    if not hasPermission then
-        cache[itemId] = { status = "error" }
-        return
-    end
+local function onError(itemId)
+    cache[itemId] = { status = "error" }
+end
 
+-- geprices.getTimeseries shares a single in-flight fetch across all
+-- callers of the library, so it errors ("already in progress") rather
+-- than queuing - caught here same as any other failure.
+local function requestTimeseries(itemId)
     cache[itemId] = { status = "loading" }
 
-    local ok, request = pcall(function()
-        return HTTPRequest.new(Plugin.urls.prices, string.format("/api/v2/rs/timeseries?id=%d&lookback=%s", itemId, LOOKBACK))
+    local ok = pcall(function()
+        geprices.getTimeseries(itemId, LOOKBACK,
+            function(result) onSuccess(itemId, result) end,
+            function() onError(itemId) end)
     end)
-    if not ok or request == nil then
-        cache[itemId] = { status = "error" }
-        return
-    end
-
-    pcall(function() request:AddHeader("User-Agent", "ImprovedPriceChecker/1.0 (RS3 plugin; github.com/JonathanA1995)") end)
-    local getOk = pcall(function()
-        request:Get(function(response) onResponse(itemId, response) end)
-    end)
-    if not getOk then
+    if not ok then
         cache[itemId] = { status = "error" }
     end
 end

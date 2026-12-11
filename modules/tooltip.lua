@@ -37,6 +37,7 @@ local INFOBOX_LAYERS = {
 
 local layerState = {}
 local pendingItem = nil
+local drawFrame = 0
 
 local function try(fn)
     local ok, value = pcall(fn)
@@ -54,29 +55,53 @@ local function isExamineEntry(entry)
     return try(function() return entry.actionVerbType end) == MiniMenuActionVerbType.EXAMINE
 end
 
-local function detectItem(event)
-    local entries = try(function() return event.miniMenu.entries end)
-    if entries == nil then
-        return
+local function entryItemConfig(entry)
+    local config = try(function() return entry.objData.config end)
+    if config == nil then
+        config = try(function() return entry.componentData.objConfig end)
+    end
+    return config
+end
+
+local function captureItem(entry)
+    if not isExamineEntry(entry) then
+        return false
     end
 
-    for _, entry in ipairs(entries) do
-        if isExamineEntry(entry) then
-            local config = try(function() return entry.componentData.objConfig end)
-            local itemID = config ~= nil and try(function() return config.id end) or nil
-            if itemID ~= nil then
-                pendingItem = {
-                    id = itemID,
-                    cost = try(function() return config.cost end),
-                    buyLimit = try(function() return config.stockmarketBuyLimit end),
-                    isStockmarket = try(function() return config.isStockmarket end) or false,
-                }
-                return
-            end
+    local config = entryItemConfig(entry)
+    local itemID = config ~= nil and try(function() return config.id end) or nil
+    if itemID == nil then
+        pendingItem = nil
+        return false
+    end
+
+    local previousTooltipTexts = {}
+    for name, state in pairs(layerState) do
+        if type(state.text) == "string" and state.text ~= "" then
+            previousTooltipTexts[name] = state.text
         end
     end
+    pendingItem = {
+        id = itemID,
+        cost = try(function() return config.cost end),
+        buyLimit = try(function() return config.stockmarketBuyLimit end),
+        isStockmarket = try(function() return config.isStockmarket end) or false,
+        expiresAtFrame = drawFrame + 120,
+        previousTooltipTexts = previousTooltipTexts,
+        transitionedLayers = {},
+    }
+    return true
+end
 
-    pendingItem = nil
+local function detectSelectedItem(event)
+    local entry = try(function() return event.entry end)
+    if entry ~= nil then
+        if isExamineEntry(entry) then
+            captureItem(entry)
+        else
+            pendingItem = nil
+        end
+    end
 end
 
 local function formatNumber(n)
@@ -393,8 +418,8 @@ local function downsampleVolumeBuckets(points, targetCount)
         local bought, sold = 0, 0
         for i = startIndex, endIndex do
             local point = points[i]
-            bought = bought + (point.lowPriceVolume or 0)
-            sold = sold + (point.highPriceVolume or 0)
+            bought = bought + (point.highPriceVolume or 0)
+            sold = sold + (point.lowPriceVolume or 0)
         end
         result[bucket] = { bought = bought, sold = sold }
     end
@@ -517,6 +542,10 @@ local function processLayer(name)
     end
 
     if text == "" then
+        if pendingItem ~= nil and pendingItem.previousTooltipTexts ~= nil
+            and pendingItem.previousTooltipTexts[name] ~= nil then
+            pendingItem.transitionedLayers[name] = true
+        end
         destroyOwnRows(layerState[name])
         layerState[name] = nil
         return
@@ -532,25 +561,40 @@ local function processLayer(name)
     local tier = IPC.examineType or "Basic"
     local showHeader = IPC.showHeader ~= false
     local settingsKey = tier .. "|" .. tostring(showHeader)
+    local pendingBaseline = pendingItem ~= nil and pendingItem.previousTooltipTexts ~= nil
+        and pendingItem.previousTooltipTexts[name] or nil
+    local itemReady = pendingItem ~= nil and (
+        pendingBaseline == nil
+        or text ~= pendingBaseline
+        or pendingItem.transitionedLayers[name] == true
+    )
+    local itemChanged = itemReady
+        and (state.item == nil or state.item.id ~= pendingItem.id)
 
     local priceArrived = false
     if state.pending and state.item ~= nil and state.item.isStockmarket then
-        priceArrived = IPC.GetMargin(state.item.id) ~= nil
+        priceArrived = try(function() return IPC.GetMargin(state.item.id) end) ~= nil
     end
 
     local historyArrived = false
     if state.volumePending and state.item ~= nil and state.item.isStockmarket then
-        historyArrived = IPC.GetPriceHistory(state.item.id) ~= nil
+        historyArrived = try(function() return IPC.GetPriceHistory(state.item.id) end) ~= nil
     end
 
     local rebuilt = text ~= state.text
+        or itemChanged
         or liveHeight == nil or liveHeight ~= state.height
         or priceArrived
         or historyArrived
         or state.settingsKey ~= settingsKey
 
-    if text ~= state.text then
-        state.item = pendingItem
+    if text ~= state.text or itemChanged then
+        if pendingItem ~= nil and itemReady then
+            state.item = pendingItem
+            pendingItem = nil
+        elseif text ~= state.text then
+            state.item = nil
+        end
     end
     state.text = text
     state.settingsKey = settingsKey
@@ -570,7 +614,7 @@ local function processLayer(name)
         return
     end
 
-    local margin = IPC.GetMargin(currentItem.id)
+    local margin = try(function() return IPC.GetMargin(currentItem.id) end)
     state.pending = margin == nil
 
     destroyOwnRows(state)
@@ -619,7 +663,7 @@ local function processLayer(name)
     end
 
     if tier == "Expert" then
-        local history = margin ~= nil and IPC.GetPriceHistory(currentItem.id) or nil
+        local history = margin ~= nil and try(function() return IPC.GetPriceHistory(currentItem.id) end) or nil
         state.volumePending = margin ~= nil and history == nil
 
         local rows = buildExpertRows(currentItem, margin, history)
@@ -664,6 +708,11 @@ local function processLayer(name)
 end
 
 local function checkAllLayers()
+    drawFrame = drawFrame + 1
+    if pendingItem ~= nil and pendingItem.expiresAtFrame ~= nil and drawFrame > pendingItem.expiresAtFrame then
+        pendingItem = nil
+    end
+
     for _, name in ipairs(INFOBOX_LAYERS) do
         processLayer(name)
     end
@@ -702,13 +751,13 @@ local function runSafely(fn)
     end
 end
 
-Event.MiniMenuReady.Subscribe("ipc_tooltip", detectItem)
+Event.MiniMenuEntrySelected.Subscribe("ipc_tooltip_selected", detectSelectedItem)
 Event.Draw.Subscribe("ipc_tooltip_tick", function()
     runSafely(checkAllLayers)
     runSafely(syncRowAlpha)
 end)
 
 function IPC_TooltipShutdown()
-    Event.MiniMenuReady.Unsubscribe("ipc_tooltip")
+    Event.MiniMenuEntrySelected.Unsubscribe("ipc_tooltip_selected")
     Event.Draw.Unsubscribe("ipc_tooltip_tick")
 end

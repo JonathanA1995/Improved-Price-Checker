@@ -28,7 +28,8 @@ function IPC.GetPrice(itemId)
     return { low = latest.low, high = latest.high }
 end
 
--- Buy at `low`, sell at `high`; margin is net of GE tax on the sell leg.
+-- The Wiki's high side is the instant-buy price and low is instant-sell.
+-- Margin is high after GE tax minus low.
 -- https://runescape.wiki/w/Grand_Exchange#Trade_tariff
 function IPC.GetMargin(itemId)
     local latest = IPC.GetPrice(itemId)
@@ -38,8 +39,8 @@ function IPC.GetMargin(itemId)
     local tax = geTaxFor(latest.high)
     local netSell = latest.high - tax
     return {
-        buy = latest.low,
-        sell = latest.high,
+        buy = latest.high,
+        sell = latest.low,
         tax = tax,
         netSell = netSell,
         margin = netSell - latest.low,
